@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>المهندس زكي PRO - المساعد الهندسي</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        :root { --primary: #0f172a; --accent: #2563eb; --sidebar-w: 300px; --bg: #f8fafc; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Segoe UI', Tahoma; background: var(--bg); display: flex; height: 100vh; overflow: hidden; }
+
+        .sidebar { width: var(--sidebar-w); background: var(--primary); color: white; display: flex; flex-direction: column; transition: 0.3s; z-index: 1000; }
+        .sidebar.closed { margin-right: calc(-1 * var(--sidebar-w)); }
+        .sidebar-header { padding: 20px; text-align: center; border-bottom: 1px solid #334155; font-size: 22px; font-weight: bold; }
+        .history-container { flex: 1; overflow-y: auto; padding: 15px; }
+        .history-item { padding: 12px; background: #1e293b; border-radius: 8px; margin-bottom: 8px; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .history-item:hover { background: var(--accent); }
+
+        .main { flex: 1; display: flex; flex-direction: column; position: relative; width: 100%; }
+        .top-bar { padding: 15px; background: white; display: flex; align-items: center; border-bottom: 1px solid #e2e8f0; gap: 15px; }
+        .menu-toggle { font-size: 24px; cursor: pointer; color: var(--primary); }
+        
+        .chat-box { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+        .message { max-width: 85%; padding: 15px; border-radius: 15px; font-size: 16px; position: relative; line-height: 1.7; }
+        .user-msg { align-self: flex-start; background: var(--accent); color: white; border-bottom-right-radius: 2px; }
+        .ai-msg { align-self: flex-end; background: white; border: 1px solid #e2e8f0; color: #334155; border-bottom-left-radius: 2px; }
+        
+        .pdf-btn { margin-top: 10px; padding: 8px 15px; background: #10b981; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold; }
+
+        .input-zone { padding: 15px 20px; background: white; border-top: 1px solid #e2e8f0; display: flex; gap: 12px; align-items: center; box-shadow: 0 -2px 10px rgba(0,0,0,0.05); }
+        .btn-plus { width: 42px; height: 42px; border-radius: 50%; border: none; background: #f1f5f9; font-size: 22px; cursor: pointer; color: #64748b; display: flex; align-items: center; justify-content: center; }
+        .msg-input { flex: 1; padding: 12px 20px; border-radius: 25px; border: 1px solid #e2e8f0; outline: none; font-size: 16px; background: #f8fafc; }
+        .btn-send { width: 45px; height: 45px; border-radius: 50%; border: none; background: var(--accent); color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; box-shadow: 0 4px 6px rgba(37,99,235,0.2); }
+
+        .loading { text-align: center; color: var(--accent); display: none; padding: 10px; font-weight: bold; }
+        img.preview { width: 45px; height: 45px; border-radius: 8px; display: none; object-fit: cover; border: 2px solid var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">⚙️ المهندس زكي PRO</div>
+        <button onclick="location.reload()" style="margin: 15px; padding: 12px; border-radius: 10px; border: none; background: var(--accent); color: white; cursor: pointer; font-weight: bold;">+ محادثة جديدة</button>
+        <div class="history-container" id="historyList"></div>
+    </div>
+
+    <div class="main">
+        <div class="top-bar">
+            <i class="fas fa-bars menu-toggle" onclick="toggleSidebar()"></i>
+            <span style="font-weight: bold;">مختبر التحليل الهندسي</span>
+        </div>
+
+        <div class="chat-box" id="chatBox">
+            <div class="message ai-msg">جاهز يا هندسة! ارفع الصورة من (+) أو اكتب سؤالك واضغط على السهم الأزرق.</div>
+        </div>
+
+        <div id="loader" class="loading"><i class="fas fa-cog fa-spin"></i> زكي بيحلل...</div>
+
+        <div class="input-zone">
+            <input type="file" id="fileInput" hidden accept="image/*" onchange="handleFile(event)">
+            <button class="btn-plus" onclick="document.getElementById('fileInput').click()"><i class="fas fa-plus"></i></button>
+            <img id="imgPreview" class="preview">
+            <input type="text" id="userInput" class="msg-input" placeholder="اكتب سؤالك الهندسي هنا..." onkeypress="if(event.key==='Enter') send()">
+            <button class="btn-send" onclick="send()"><i class="fas fa-paper-plane"></i></button>
+        </div>
+    </div>
+
+<script>
+    const API_KEY = "AIzaSyDu7_GVnHkArH4-rZYlApKvlYCL9QrkT9c";
+    const FB_URL = "https://advanced-platform-default-rtdb.europe-west1.firebasedatabase.app/";
+    let currentId = "chat_" + Date.now();
+    let imgBase64 = "";
+
+    function toggleSidebar() { document.getElementById('sidebar').classList.toggle('closed'); }
+
+    function handleFile(e) {
+        const file = e.target.files[0];
+        const reader = new FileReader();
+        reader.onload = () => {
+            imgBase64 = reader.result.split(',')[1];
+            document.getElementById('imgPreview').src = reader.result;
+            document.getElementById('imgPreview').style.display = 'block';
+        };
+        reader.readAsDataURL(file);
+    }
+
+    async function send() {
+        const text = document.getElementById('userInput').value;
+        if (!text && !imgBase64) return;
+
+        appendMsg(text, 'user-msg', imgBase64 ? document.getElementById('imgPreview').src : null);
+        
+        const currentInput = text;
+        const currentImg = imgBase64;
+
+        document.getElementById('userInput').value = "";
+        document.getElementById('imgPreview').style.display = 'none';
+        imgBase64 = "";
+        document.getElementById('loader').style.display = 'block';
+
+        const payload = {
+            contents: [{ parts: [
+                { text: `أنت 'المهندس زكي'. حلل السؤال بدقة هندسية: ${currentInput}` },
+                ...(currentImg ? [{ inline_data: { mime_type: "image/jpeg", data: currentImg } }] : [])
+            ]}],
+            tools: [{ googleSearch: {} }]
+        };
+
+        try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${API_KEY}`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json();
+            const aiText = data.candidates[0].content.parts[0].text;
+            
+            document.getElementById('loader').style.display = 'none';
+            appendMsg(marked.parse(aiText), 'ai-msg', null, true);
+            saveToFB(currentInput, aiText);
+        } catch (e) {
+            document.getElementById('loader').style.display = 'none';
+            appendMsg("يا هندسة اتأكد إن الـ API Key مفعل والنت شغال.", 'ai-msg');
+        }
+    }
+
+    function appendMsg(content, cls, img = null, withPdf = false) {
+        const div = document.createElement('div');
+        div.className = `message ${cls}`;
+        if(img) div.innerHTML += `<img src="${img}" style="width:100%; max-width:250px; border-radius:10px; margin-bottom:10px;">`;
+        div.innerHTML += `<div class="content">${content}</div>`;
+        
+        if(withPdf) {
+            const btn = document.createElement('button');
+            btn.className = 'pdf-btn';
+            btn.innerHTML = '<i class="fas fa-file-pdf"></i> حفظ PDF';
+            btn.onclick = () => { html2pdf().from(div.querySelector('.content')).save('Zaki_Solution.pdf'); };
+            div.appendChild(btn);
+        }
+        document.getElementById('chatBox').appendChild(div);
+        document.getElementById('chatBox').scrollTop = document.getElementById('chatBox').scrollHeight;
+    }
+
+    async function saveToFB(u, a) {
+        fetch(`${FB_URL}/history/${currentId}.json`, { method: 'POST', body: JSON.stringify({ user: u, ai: a }) });
+    }
+</script>
+</body>
+</html>
